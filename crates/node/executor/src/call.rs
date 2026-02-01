@@ -5,6 +5,8 @@
 //! interactions and estimate gas costs.
 
 use alloy_primitives::{Address, Bytes, U256};
+use kora_config::DEFAULT_GAS_LIMIT;
+use kora_traits::StateDbRead;
 use revm::{
     Context, ExecuteEvm, Journal, MainBuilder,
     context::block::BlockEnv,
@@ -14,11 +16,7 @@ use revm::{
     primitives::TxKind,
 };
 
-use crate::{BlockContext, ExecutionConfig, StateDbAdapter};
-use kora_traits::StateDbRead;
-
-/// Default gas limit for calls when not specified.
-const DEFAULT_GAS_LIMIT: u64 = 30_000_000;
+use crate::{BlockContext, EvmConfig, StateDbAdapter};
 
 /// Default sender address when not specified (zero address).
 const DEFAULT_SENDER: Address = Address::ZERO;
@@ -148,7 +146,7 @@ pub enum CallError {
 pub fn execute_call<S: StateDbRead>(
     state: &S,
     input: &CallInput,
-    config: &ExecutionConfig,
+    config: &EvmConfig,
     context: &BlockContext,
 ) -> Result<CallResult, CallError> {
     execute_call_internal(state, input, config, context)
@@ -161,7 +159,7 @@ pub fn execute_call<S: StateDbRead>(
 pub fn estimate_gas<S: StateDbRead>(
     state: &S,
     input: &CallInput,
-    config: &ExecutionConfig,
+    config: &EvmConfig,
     context: &BlockContext,
 ) -> Result<u64, CallError> {
     // Use provided gas limit or block gas limit as maximum
@@ -188,7 +186,7 @@ pub fn estimate_gas<S: StateDbRead>(
 fn execute_call_internal<S: StateDbRead>(
     state: &S,
     input: &CallInput,
-    config: &ExecutionConfig,
+    config: &EvmConfig,
     context: &BlockContext,
 ) -> Result<CallResult, CallError> {
     // Build the state adapter
@@ -249,7 +247,7 @@ fn execute_call_internal<S: StateDbRead>(
 /// Build a REVM transaction environment from call input.
 fn build_tx_env(
     input: &CallInput,
-    config: &ExecutionConfig,
+    config: &EvmConfig,
     context: &BlockContext,
 ) -> Result<revm::context::TxEnv, CallError> {
     let caller = input.caller.unwrap_or(DEFAULT_SENDER);
@@ -351,8 +349,8 @@ mod tests {
         }
     }
 
-    fn default_config() -> ExecutionConfig {
-        ExecutionConfig::new(1)
+    fn default_config() -> EvmConfig {
+        EvmConfig::new(1)
     }
 
     fn default_context() -> BlockContext {

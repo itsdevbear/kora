@@ -14,6 +14,7 @@ alloy-primitives.workspace = true
 alloy-rlp.workspace = true
 futures.workspace = true
 hex = "0.4"
+kora-config = { path = "../config" }
 kora-qmdb = { path = "../../storage/qmdb" }
 kora-traits = { path = "../../storage/traits" }
 revm.workspace = true

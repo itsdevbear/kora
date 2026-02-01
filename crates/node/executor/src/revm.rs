@@ -23,7 +23,7 @@ use revm::{
 };
 
 use crate::{
-    BlockContext, BlockExecutor, ExecutionConfig, ExecutionError, ExecutionOutcome,
+    BlockContext, BlockExecutor, EvmConfig, ExecutionError, ExecutionOutcome,
     ExecutionReceipt, ParentBlock, StateDbAdapter,
 };
 
@@ -34,17 +34,17 @@ use crate::{
 #[derive(Clone, Debug)]
 pub struct RevmExecutor {
     /// Execution configuration.
-    config: ExecutionConfig,
+    config: EvmConfig,
 }
 
 impl RevmExecutor {
     /// Create a new REVM executor with the given chain ID.
     pub const fn new(chain_id: u64) -> Self {
-        Self { config: ExecutionConfig::new(chain_id) }
+        Self { config: EvmConfig::new(chain_id) }
     }
 
     /// Create a new REVM executor with full configuration.
-    pub const fn with_config(config: ExecutionConfig) -> Self {
+    pub const fn with_config(config: EvmConfig) -> Self {
         Self { config }
     }
 
@@ -54,7 +54,7 @@ impl RevmExecutor {
     }
 
     /// Get the execution configuration.
-    pub const fn config(&self) -> &ExecutionConfig {
+    pub const fn config(&self) -> &EvmConfig {
         &self.config
     }
 
@@ -566,7 +566,7 @@ mod tests {
 
     #[test]
     fn revm_executor_with_config() {
-        let config = ExecutionConfig::new(42).with_spec_id(SpecId::PRAGUE);
+        let config = EvmConfig::new(42).with_spec_id(SpecId::PRAGUE);
         let executor = RevmExecutor::with_config(config);
         assert_eq!(executor.chain_id(), 42);
         assert_eq!(executor.spec_id(), SpecId::PRAGUE);
@@ -574,7 +574,7 @@ mod tests {
 
     #[test]
     fn validate_header_gas_limit_bounds() {
-        let executor = RevmExecutor::with_config(ExecutionConfig::new(1).with_gas_limit_bounds(
+        let executor = RevmExecutor::with_config(EvmConfig::new(1).with_gas_limit_bounds(
             GasLimitBounds { min: 5000, max: 30_000_000, max_delta_divisor: 1024 },
         ));
 

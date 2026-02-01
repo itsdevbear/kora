@@ -8,7 +8,8 @@ use std::sync::Arc;
 use alloy_consensus::Header;
 use alloy_primitives::{Address, B256, Bytes, U64, U256};
 use async_trait::async_trait;
-use kora_executor::{BlockContext, CallInput, ExecutionConfig};
+use kora_config::DEFAULT_GAS_LIMIT;
+use kora_executor::{BlockContext, CallInput, EvmConfig};
 use kora_indexer::{BlockIndex, IndexedBlock, IndexedReceipt, IndexedTransaction, LogFilter};
 use kora_traits::{StateDbError, StateDbRead};
 
@@ -208,7 +209,7 @@ impl<S> IndexedStateProvider<S> {
     fn build_execution_context(
         &self,
         block: &Option<BlockNumberOrTag>,
-    ) -> Result<(ExecutionConfig, BlockContext), RpcError> {
+    ) -> Result<(EvmConfig, BlockContext), RpcError> {
         let block_number = block
             .as_ref()
             .map(|b| self.resolve_block_number(b))
@@ -221,14 +222,14 @@ impl<S> IndexedStateProvider<S> {
         let header = Header {
             number: block_number,
             timestamp: indexed_block.as_ref().map(|b| b.timestamp).unwrap_or(0),
-            gas_limit: indexed_block.as_ref().map(|b| b.gas_limit).unwrap_or(30_000_000),
+            gas_limit: indexed_block.as_ref().map(|b| b.gas_limit).unwrap_or(DEFAULT_GAS_LIMIT),
             base_fee_per_gas: indexed_block.as_ref().and_then(|b| b.base_fee_per_gas),
             ..Default::default()
         };
 
         let parent_hash = indexed_block.as_ref().map(|b| b.parent_hash).unwrap_or(B256::ZERO);
 
-        let exec_config = ExecutionConfig::new(self.chain_id);
+        let exec_config = EvmConfig::new(self.chain_id);
         let block_context = BlockContext::new(header, parent_hash, B256::ZERO);
 
         Ok((exec_config, block_context))
@@ -394,7 +395,7 @@ mod tests {
             parent_hash: B256::ZERO,
             state_root: B256::ZERO,
             timestamp: 1000 + number,
-            gas_limit: 30_000_000,
+            gas_limit: DEFAULT_GAS_LIMIT,
             gas_used: 21_000,
             base_fee_per_gas: Some(1_000_000_000),
             transaction_hashes: vec![],
