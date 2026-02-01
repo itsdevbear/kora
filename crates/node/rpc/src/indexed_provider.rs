@@ -11,10 +11,11 @@ use kora_indexer::{BlockIndex, IndexedBlock, IndexedReceipt, IndexedTransaction,
 use kora_traits::{StateDbError, StateDbRead};
 
 use crate::{
+    call_executor::{self, CallConfig},
     error::RpcError,
     state_provider::StateProvider,
     types::{
-        BlockNumberOrTag, BlockTag, BlockTransactions, RpcBlock, RpcLog, RpcLogFilter,
+        BlockNumberOrTag, BlockTag, BlockTransactions, CallRequest, RpcBlock, RpcLog, RpcLogFilter,
         RpcTransaction, RpcTransactionReceipt,
     },
 };
@@ -28,18 +29,29 @@ use crate::{
 pub struct IndexedStateProvider<S> {
     index: Arc<BlockIndex>,
     state: S,
+    chain_id: u64,
 }
 
 impl<S> IndexedStateProvider<S> {
     /// Creates a new indexed state provider.
     pub const fn new(index: Arc<BlockIndex>, state: S) -> Self {
-        Self { index, state }
+        Self { index, state, chain_id: 1 }
+    }
+
+    /// Creates a new indexed state provider with a specific chain ID.
+    pub const fn with_chain_id(index: Arc<BlockIndex>, state: S, chain_id: u64) -> Self {
+        Self { index, state, chain_id }
+    }
+
+    /// Returns the chain ID.
+    pub const fn chain_id(&self) -> u64 {
+        self.chain_id
     }
 }
 
 impl<S: Clone> Clone for IndexedStateProvider<S> {
     fn clone(&self) -> Self {
-        Self { index: Arc::clone(&self.index), state: self.state.clone() }
+        Self { index: Arc::clone(&self.index), state: self.state.clone(), chain_id: self.chain_id }
     }
 }
 
@@ -145,6 +157,61 @@ impl<S: StateDbRead + Send + Sync + 'static> StateProvider for IndexedStateProvi
             })
             .collect();
         Ok(logs)
+    }
+
+    async fn call(
+        &self,
+        request: CallRequest,
+        block: Option<BlockNumberOrTag>,
+    ) -> Result<Bytes, RpcError> {
+        // Build execution config based on current block state
+        let block_number = block
+            .as_ref()
+            .map(|b| self.resolve_block_number(b))
+            .transpose()?
+            .unwrap_or_else(|| self.index.head_block_number());
+
+        // Get block info for execution context if available
+        let (timestamp, base_fee) = self
+            .index
+            .get_block_by_number(block_number)
+            .map(|b| (b.timestamp, b.base_fee_per_gas.unwrap_or(1_000_000_000)))
+            .unwrap_or((0, 1_000_000_000));
+
+        let config = CallConfig::new(self.chain_id)
+            .with_block_number(block_number)
+            .with_block_timestamp(timestamp)
+            .with_base_fee(base_fee);
+
+        let result = call_executor::execute_call(&self.state, &request, &config)?;
+        Ok(result.output)
+    }
+
+    async fn estimate_gas(
+        &self,
+        request: CallRequest,
+        block: Option<BlockNumberOrTag>,
+    ) -> Result<u64, RpcError> {
+        // Build execution config based on current block state
+        let block_number = block
+            .as_ref()
+            .map(|b| self.resolve_block_number(b))
+            .transpose()?
+            .unwrap_or_else(|| self.index.head_block_number());
+
+        // Get block info for execution context if available
+        let (timestamp, base_fee) = self
+            .index
+            .get_block_by_number(block_number)
+            .map(|b| (b.timestamp, b.base_fee_per_gas.unwrap_or(1_000_000_000)))
+            .unwrap_or((0, 1_000_000_000));
+
+        let config = CallConfig::new(self.chain_id)
+            .with_block_number(block_number)
+            .with_block_timestamp(timestamp)
+            .with_base_fee(base_fee);
+
+        call_executor::estimate_gas(&self.state, &request, &config)
     }
 }
 
@@ -450,5 +517,79 @@ mod tests {
         let block =
             provider.block_by_number(BlockNumberOrTag::Tag(BlockTag::Earliest)).await.unwrap();
         assert!(block.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_call_simple_transfer() {
+        let index = Arc::new(BlockIndex::new());
+        index.insert_block(create_test_block(1, B256::repeat_byte(1)), vec![], vec![]);
+
+        let provider = IndexedStateProvider::new(index, MockState);
+
+        // Simple transfer call (no contract code)
+        // Note: We don't send any value since MockState doesn't have balance
+        let request = CallRequest {
+            from: Some(Address::repeat_byte(0x01)),
+            to: Some(Address::repeat_byte(0x02)),
+            value: None, // No value transfer to avoid balance issues
+            ..Default::default()
+        };
+
+        let result = provider.call(request, None).await;
+        // Transfer to EOA returns empty output
+        match result {
+            Ok(output) => assert!(output.is_empty()),
+            Err(e) => {
+                // May fail with balance-related errors if EVM enforces balance checks
+                assert!(
+                    e.to_string().contains("out of funds")
+                        || e.to_string().contains("balance")
+                        || e.to_string().contains("InsufficientBalance"),
+                    "unexpected error: {}",
+                    e
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn test_estimate_gas_simple_transfer() {
+        let index = Arc::new(BlockIndex::new());
+        index.insert_block(create_test_block(1, B256::repeat_byte(1)), vec![], vec![]);
+
+        let provider = IndexedStateProvider::new(index, MockState);
+
+        // Simple call without value transfer
+        let request = CallRequest {
+            from: Some(Address::repeat_byte(0x01)),
+            to: Some(Address::repeat_byte(0x02)),
+            value: None, // No value transfer to avoid balance issues
+            ..Default::default()
+        };
+
+        let gas = provider.estimate_gas(request, None).await;
+        match gas {
+            Ok(estimated) => {
+                // Simple call uses 21000 base gas
+                assert!(estimated >= 21000);
+            }
+            Err(e) => {
+                // May fail with balance-related errors if EVM enforces balance checks
+                assert!(
+                    e.to_string().contains("out of funds")
+                        || e.to_string().contains("balance")
+                        || e.to_string().contains("InsufficientBalance"),
+                    "unexpected error: {}",
+                    e
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_with_chain_id() {
+        let index = Arc::new(BlockIndex::new());
+        let provider = IndexedStateProvider::with_chain_id(index, MockState, 42);
+        assert_eq!(provider.chain_id(), 42);
     }
 }

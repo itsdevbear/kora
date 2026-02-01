@@ -3,6 +3,9 @@
 #![cfg_attr(docsrs, feature(doc_cfg, doc_auto_cfg))]
 #![cfg_attr(not(test), warn(unused_crate_dependencies))]
 
+mod call_executor;
+pub use call_executor::{CallConfig, CallResult, execute_call, estimate_gas};
+
 mod config;
 pub use config::{CorsConfig, RateLimitConfig, RpcServerConfig};
 
