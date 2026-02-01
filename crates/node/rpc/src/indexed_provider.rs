@@ -5,13 +5,14 @@
 
 use std::sync::Arc;
 
+use alloy_consensus::Header;
 use alloy_primitives::{Address, B256, Bytes, U64, U256};
 use async_trait::async_trait;
+use kora_executor::{BlockContext, CallInput, ExecutionConfig};
 use kora_indexer::{BlockIndex, IndexedBlock, IndexedReceipt, IndexedTransaction, LogFilter};
 use kora_traits::{StateDbError, StateDbRead};
 
 use crate::{
-    call_executor::{self, CallConfig},
     error::RpcError,
     state_provider::StateProvider,
     types::{
@@ -164,26 +165,11 @@ impl<S: StateDbRead + Send + Sync + 'static> StateProvider for IndexedStateProvi
         request: CallRequest,
         block: Option<BlockNumberOrTag>,
     ) -> Result<Bytes, RpcError> {
-        // Build execution config based on current block state
-        let block_number = block
-            .as_ref()
-            .map(|b| self.resolve_block_number(b))
-            .transpose()?
-            .unwrap_or_else(|| self.index.head_block_number());
+        let (exec_config, block_context) = self.build_execution_context(&block)?;
+        let input = call_request_to_input(&request);
 
-        // Get block info for execution context if available
-        let (timestamp, base_fee) = self
-            .index
-            .get_block_by_number(block_number)
-            .map(|b| (b.timestamp, b.base_fee_per_gas.unwrap_or(1_000_000_000)))
-            .unwrap_or((0, 1_000_000_000));
-
-        let config = CallConfig::new(self.chain_id)
-            .with_block_number(block_number)
-            .with_block_timestamp(timestamp)
-            .with_base_fee(base_fee);
-
-        let result = call_executor::execute_call(&self.state, &request, &config)?;
+        let result = kora_executor::execute_call(&self.state, &input, &exec_config, &block_context)
+            .map_err(call_error_to_rpc)?;
         Ok(result.output)
     }
 
@@ -192,26 +178,11 @@ impl<S: StateDbRead + Send + Sync + 'static> StateProvider for IndexedStateProvi
         request: CallRequest,
         block: Option<BlockNumberOrTag>,
     ) -> Result<u64, RpcError> {
-        // Build execution config based on current block state
-        let block_number = block
-            .as_ref()
-            .map(|b| self.resolve_block_number(b))
-            .transpose()?
-            .unwrap_or_else(|| self.index.head_block_number());
+        let (exec_config, block_context) = self.build_execution_context(&block)?;
+        let input = call_request_to_input(&request);
 
-        // Get block info for execution context if available
-        let (timestamp, base_fee) = self
-            .index
-            .get_block_by_number(block_number)
-            .map(|b| (b.timestamp, b.base_fee_per_gas.unwrap_or(1_000_000_000)))
-            .unwrap_or((0, 1_000_000_000));
-
-        let config = CallConfig::new(self.chain_id)
-            .with_block_number(block_number)
-            .with_block_timestamp(timestamp)
-            .with_base_fee(base_fee);
-
-        call_executor::estimate_gas(&self.state, &request, &config)
+        kora_executor::estimate_gas(&self.state, &input, &exec_config, &block_context)
+            .map_err(call_error_to_rpc)
     }
 }
 
@@ -232,6 +203,36 @@ impl<S> IndexedStateProvider<S> {
             BlockTag::Earliest => Ok(0),
         }
     }
+
+    /// Build execution configuration and block context for call execution.
+    fn build_execution_context(
+        &self,
+        block: &Option<BlockNumberOrTag>,
+    ) -> Result<(ExecutionConfig, BlockContext), RpcError> {
+        let block_number = block
+            .as_ref()
+            .map(|b| self.resolve_block_number(b))
+            .transpose()?
+            .unwrap_or_else(|| self.index.head_block_number());
+
+        // Get block info for execution context if available
+        let indexed_block = self.index.get_block_by_number(block_number);
+
+        let header = Header {
+            number: block_number,
+            timestamp: indexed_block.as_ref().map(|b| b.timestamp).unwrap_or(0),
+            gas_limit: indexed_block.as_ref().map(|b| b.gas_limit).unwrap_or(30_000_000),
+            base_fee_per_gas: indexed_block.as_ref().and_then(|b| b.base_fee_per_gas),
+            ..Default::default()
+        };
+
+        let parent_hash = indexed_block.as_ref().map(|b| b.parent_hash).unwrap_or(B256::ZERO);
+
+        let exec_config = ExecutionConfig::new(self.chain_id);
+        let block_context = BlockContext::new(header, parent_hash, B256::ZERO);
+
+        Ok((exec_config, block_context))
+    }
 }
 
 fn state_error_to_rpc(err: StateDbError) -> RpcError {
@@ -241,6 +242,34 @@ fn state_error_to_rpc(err: StateDbError) -> RpcError {
         StateDbError::Storage(msg) => RpcError::StateError(msg),
         StateDbError::LockPoisoned => RpcError::Internal("lock poisoned".to_string()),
         StateDbError::RootComputation(msg) => RpcError::StateError(msg),
+    }
+}
+
+fn call_error_to_rpc(err: kora_executor::CallError) -> RpcError {
+    match err {
+        kora_executor::CallError::InvalidTransaction(msg) => RpcError::InvalidTransaction(msg),
+        kora_executor::CallError::ExecutionFailed(msg) => RpcError::ExecutionFailed(msg),
+        kora_executor::CallError::Reverted { data, gas_used } => {
+            RpcError::ExecutionFailed(format!("execution reverted: 0x{} (gas used: {})", data, gas_used))
+        }
+        kora_executor::CallError::Halted { reason, gas_used } => {
+            RpcError::ExecutionFailed(format!("execution halted: {} (gas used: {})", reason, gas_used))
+        }
+    }
+}
+
+/// Convert an RPC `CallRequest` to executor `CallInput`.
+fn call_request_to_input(request: &CallRequest) -> CallInput {
+    CallInput {
+        caller: request.from,
+        to: request.to,
+        gas_limit: request.gas.map(|g| g.to::<u64>()),
+        gas_price: request.max_fee_per_gas.or(request.gas_price).map(|p| p.to::<u128>()),
+        gas_priority_fee: request.max_priority_fee_per_gas.map(|p| p.to::<u128>()),
+        value: request.value.unwrap_or(U256::ZERO),
+        data: request.input_data(),
+        nonce: request.nonce.map(|n| n.to::<u64>()),
+        chain_id: request.chain_id.map(|c| c.to::<u64>()),
     }
 }
 

@@ -20,6 +20,7 @@ tower-http = { version = "0.6", features = ["cors"] }
 jsonrpsee = { version = "0.24", features = ["server", "macros"] }
 
 # Alloy types
+alloy-consensus.workspace = true
 alloy-primitives = { workspace = true, features = ["serde"] }
 
 # Async
@@ -38,16 +39,10 @@ tracing.workspace = true
 # Misc
 parking_lot = "0.12"
 
-# Hex encoding for error messages
-hex = "0.4"
-
 # Kora crates
 kora-executor = { path = "../executor" }
 kora-indexer = { path = "../../storage/indexer" }
 kora-traits = { path = "../../storage/traits" }
-
-# REVM for call execution
-revm.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }
