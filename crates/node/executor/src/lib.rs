@@ -6,8 +6,11 @@
 mod adapter;
 pub use adapter::StateDbAdapter;
 
+mod call;
+pub use call::{CallError, CallInput, CallResult, estimate_gas, execute_call};
+
 mod config;
-pub use config::{BaseFeeParams, ExecutionConfig, GasLimitBounds};
+pub use config::{BaseFeeParams, EvmConfig, GasLimitBounds};
 
 mod context;
 pub use context::{BlockContext, ParentBlock};

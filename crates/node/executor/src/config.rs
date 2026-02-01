@@ -45,9 +45,13 @@ impl Default for BaseFeeParams {
     }
 }
 
-/// Execution configuration.
+/// EVM execution configuration.
+///
+/// This configures the low-level EVM execution parameters like chain ID,
+/// hardfork specification, and gas limits. Not to be confused with
+/// `kora_config::ExecutionConfig` which is the high-level node configuration.
 #[derive(Clone, Debug)]
-pub struct ExecutionConfig {
+pub struct EvmConfig {
     /// Chain ID for transaction validation.
     pub chain_id: u64,
     /// Hardfork specification.
@@ -58,8 +62,8 @@ pub struct ExecutionConfig {
     pub base_fee_params: BaseFeeParams,
 }
 
-impl ExecutionConfig {
-    /// Create a new execution config with the given chain ID.
+impl EvmConfig {
+    /// Create a new EVM config with the given chain ID.
     pub const fn new(chain_id: u64) -> Self {
         Self {
             chain_id,
@@ -91,7 +95,7 @@ impl ExecutionConfig {
     }
 }
 
-impl Default for ExecutionConfig {
+impl Default for EvmConfig {
     fn default() -> Self {
         Self::new(1)
     }
@@ -103,14 +107,14 @@ mod tests {
 
     #[test]
     fn config_default() {
-        let config = ExecutionConfig::default();
+        let config = EvmConfig::default();
         assert_eq!(config.chain_id, 1);
         assert_eq!(config.spec_id, SpecId::CANCUN);
     }
 
     #[test]
     fn config_builder() {
-        let config = ExecutionConfig::new(42).with_spec_id(SpecId::PRAGUE).with_gas_limit_bounds(
+        let config = EvmConfig::new(42).with_spec_id(SpecId::PRAGUE).with_gas_limit_bounds(
             GasLimitBounds { min: 10000, max: 30_000_000, max_delta_divisor: 512 },
         );
 

@@ -3471,6 +3471,8 @@ dependencies = [
  "alloy-primitives",
  "alloy-rlp",
  "futures",
+ "hex",
+ "kora-config",
  "kora-qmdb",
  "kora-traits",
  "revm",
@@ -3606,10 +3608,13 @@ dependencies = [
 name = "kora-rpc"
 version = "0.1.0"
 dependencies = [
+ "alloy-consensus",
  "alloy-primitives",
  "async-trait",
  "axum",
  "jsonrpsee",
+ "kora-config",
+ "kora-executor",
  "kora-indexer",
  "kora-traits",
  "parking_lot",

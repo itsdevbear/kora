@@ -6,7 +6,7 @@ use alloy_primitives::{Bytes, TxKind, U256};
 use alloy_rlp::Decodable;
 use kora_traits::StateDb;
 
-use crate::{ExecutionConfig, ExecutionError};
+use crate::{EvmConfig, ExecutionError};
 
 /// Maximum number of blobs per transaction (EIP-4844).
 pub const MAX_BLOBS_PER_TX: usize = 6;
@@ -32,14 +32,14 @@ pub const ACCESS_LIST_STORAGE_KEY_GAS: u64 = 1900;
 /// Transaction validator for pre-execution checks.
 #[derive(Clone, Debug)]
 pub struct TxValidator<'a> {
-    config: &'a ExecutionConfig,
+    config: &'a EvmConfig,
     base_fee: u64,
     blob_base_fee: Option<u128>,
 }
 
 impl<'a> TxValidator<'a> {
     /// Create a new transaction validator.
-    pub const fn new(config: &'a ExecutionConfig, base_fee: u64) -> Self {
+    pub const fn new(config: &'a EvmConfig, base_fee: u64) -> Self {
         Self { config, base_fee, blob_base_fee: None }
     }
 
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn intrinsic_gas_simple_transfer() {
-        let config = ExecutionConfig::default();
+        let config = EvmConfig::default();
         let validator = TxValidator::new(&config, 1000);
 
         let gas = validator.calculate_intrinsic_gas(&Bytes::new(), false, None).unwrap();
@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn intrinsic_gas_with_data() {
-        let config = ExecutionConfig::default();
+        let config = EvmConfig::default();
         let validator = TxValidator::new(&config, 1000);
 
         let data = Bytes::from(vec![0, 1, 2, 0, 0, 3]);
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn intrinsic_gas_create() {
-        let config = ExecutionConfig::default();
+        let config = EvmConfig::default();
         let validator = TxValidator::new(&config, 1000);
 
         let gas = validator.calculate_intrinsic_gas(&Bytes::new(), true, None).unwrap();
@@ -367,7 +367,7 @@ mod tests {
         use alloy_eips::eip2930::AccessListItem;
         use alloy_primitives::Address;
 
-        let config = ExecutionConfig::default();
+        let config = EvmConfig::default();
         let validator = TxValidator::new(&config, 1000);
 
         let access_list = AccessList(vec![AccessListItem {

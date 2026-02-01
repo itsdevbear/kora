@@ -17,18 +17,18 @@ This crate provides:
 - `ExecutionOutcome` - execution results with receipts and state changes
 - `ExecutionReceipt` - individual transaction receipt
 - `BlockContext` / `ParentBlock` - execution context types
-- `ExecutionConfig` - configurable gas limits and base fee parameters
+- `EvmConfig` - configurable chain ID, hardfork, gas limits and base fee parameters
 - `TxValidator` / `ValidatedTx` - transaction validation utilities
 - `StateDbAdapter` - adapter for state database access
 
 ## Usage
 
 ```rust,ignore
-use kora_executor::{RevmExecutor, BlockContext, ExecutionConfig};
+use kora_executor::{RevmExecutor, BlockContext, EvmConfig};
 
 // Create an executor with configuration
-let config = ExecutionConfig::default();
-let executor = RevmExecutor::new(config);
+let config = EvmConfig::default();
+let executor = RevmExecutor::with_config(config);
 
 // Execute a block
 let context = BlockContext::new(parent, timestamp, beneficiary);
